@@ -29,6 +29,8 @@ const XBCText = (() => {
     collections: ["Collections", "المجموعات"],
     close: ["Close", "إغلاق"],
     newCollection: ["New collection", "مجموعة جديدة"],
+    pickerAddCollection: ["Add collection", "إضافة مجموعة"],
+    pickerAddCollectionHint: ["Creates the collection and moves this post into it.", "يُنشئ المجموعة وينقل هذا المنشور إليها."],
     save: ["Save", "حفظ"],
     name: ["Collection name", "اسم المجموعة"],
     onboarding: ["No collections yet. Select New collection to create one.", "لا توجد مجموعات بعد. اضغط على «مجموعة جديدة» لإنشاء أول مجموعة."],

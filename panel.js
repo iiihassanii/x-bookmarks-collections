@@ -102,8 +102,12 @@ import {smartMatch, MAX_CONDITIONS, conditionKinds} from './organization.js';
           if (chosen==='BACKUP') drawBackupReview();
           if (wasSettings) { if (focus==='language-choice' || busy) ui.languageChoice.focus(); else ui.general.focus(); }
         } else {
-          const oldSelection=pickerSelection, newName=ui.name.value;
-          picker(); pickerSelection=oldSelection; ui.name.value=newName;
+          const oldSelection=pickerSelection, newName=ui.name.value, inlineName=ui.addName.value;
+          const nameFocused=document.activeElement===ui.name, inlineFocused=document.activeElement===ui.addName;
+          const oldError=ui.pickerError;
+          picker(); pickerSelection=oldSelection; ui.name.value=newName; ui.addName.value=inlineName;
+          pickerProblem(oldError);
+          if (nameFocused || inlineFocused) { drawPicker(); (inlineFocused?ui.addName:ui.name).focus({preventScroll:true}); }
         }
       }
       if (state.mode==='dashboard') { render(); edit?.refresh?.(); } else if (!busy) drawPicker();
@@ -129,8 +133,10 @@ import {smartMatch, MAX_CONDITIONS, conditionKinds} from './organization.js';
       if (state?.mode==='dashboard') { await refresh(); if (!terminal) status(typeof success==='function'?success():success?t(success):''); }
       return true;
     } catch(e) {
+      if (terminal) return false;
       if (['accountUnavailable','invalidStorage','storageProtectionUnavailable'].includes(e.message)) { lock(errKey(e)); return false; }
-      status(e.message==='staleCollection' ? t('staleCollection') : t(errKey(e)));
+      const key=e.message==='staleCollection'?'staleCollection':errKey(e);
+      if (state.mode==='dashboard') status(t(key)); else pickerProblem(key);
       if (['staleCollection','staleTag','staleSelection','readLaterChanged','ruleInvalid','ruleTarget','ruleLimit','ruleNameTaken','ruleStale','duplicateStale'].includes(e.message)) await refresh();
       return false;
     } finally {
@@ -947,21 +953,45 @@ import {smartMatch, MAX_CONDITIONS, conditionKinds} from './organization.js';
     form.onsubmit=e=>{e.preventDefault(); dialog.close(); void mutate({op:'delete',folder:k,expected:current,expectedCount},'deletedCollection',()=>{chosen='ALL'; limit=12; ui.scroll.scrollTop=0;});};
     dialog.showModal();
   }
+  function pickerProblem(key) {
+    ui.pickerError=key;
+    status(key?t(key):'');
+  }
   function picker() {
     const page=node('section','picker-frame'), wrap=node('div','picker-body'), head=node('header','picker-head'), words=node('div');
     const title=node('h2'), eyebrow=node('p','eyebrow',t('collections')); words.append(eyebrow,title); head.append(words,closeControl());
     const help=node('p','picker-help',t('chooseHint')), current=node('p','picker-help'), suggest=node('p','suggestions-help',t('suggestionHint')), form=node('form',''), name=node('input','name');
-    name.placeholder=t('name'); name.setAttribute('aria-label',t('name')); name.maxLength=32; name.dir='auto'; name.oninput=()=>drawPicker();
+    form.id='picker-choice-form';
+    const configureName=(field)=>{
+      field.placeholder=t('name'); field.setAttribute('aria-label',t('name')); field.maxLength=32; field.dir='auto';
+      field.oninput=()=>{pickerProblem(''); drawPicker();};
+    };
+    configureName(name);
+    const addForm=node('form','picker-add-form'), addRow=node('div','picker-add-row'), addName=node('input','name'), add=btn('ghost',undefined,'picker-add');
+    configureName(addName); addName.required=true; add.type='submit';
+    add.append(icon('plus'),node('span','',t('pickerAddCollection')));
+    const addHint=node('p','picker-add-hint',t('pickerAddCollectionHint')); addHint.id='picker-add-hint';
+    addName.setAttribute('aria-describedby',addHint.id);
+    addRow.append(addName,add); addForm.append(addRow,addHint);
     const grid=node('fieldset','picker-grid'); grid.setAttribute('aria-label',t('collection'));
     const actions=node('div','picker-actions'), skip=btn('ghost',t(state.mode==='move'?'cancel':'skip'),'skip'), commit=btn('solid',undefined,'pick'); commit.type='submit'; skip.onclick=close;
     const error=node('p','picker-error'); error.setAttribute('role','alert'); error.hidden=true;
-    actions.append(commit,skip); form.append(name,grid,error,actions); wrap.append(head,help,current,suggest,form,node('p','picker-private',t('pickerPrivacy'))); page.append(wrap);
+    commit.setAttribute('form',form.id);
+    actions.append(commit,skip); form.append(name,grid); wrap.append(head,help,current,suggest,form,addForm,error,actions,node('p','picker-private',t('pickerPrivacy'))); page.append(wrap);
     pickerSelection=state.mode==='move'?state.current||'':'';
+    addForm.onsubmit=async e=>{ e.preventDefault();
+      if (terminal || busy || addForm.hidden || add.disabled || state.mode!=='move' || !state.folders.length) return;
+      pickerProblem('');
+      if (await mutate({op:'create',id:state.id,label:ui.addName.value.trim()},null)) await close();
+      else if (!terminal && !ui.addForm.hidden) ui.addName.focus({preventScroll:true});
+    };
     form.onsubmit=async e=>{ e.preventDefault();
+      if (terminal || busy || commit.disabled) return;
+      pickerProblem('');
       const command=!state.folders.length?{op:'create',id:state.id,label:name.value.trim()}:{op:'assign',id:state.id,folder:pickerSelection||null};
       if (await mutate(command,null)) await close();
     };
-    ui={title,help,current,suggest,name,grid,commit,status:error}; root.replaceChildren(page); skip.focus({preventScroll:true});
+    ui={title,help,current,suggest,name,grid,addForm,addName,add,commit,status:error,pickerError:''}; root.replaceChildren(page); skip.focus({preventScroll:true});
   }
   function drawPicker() {
     if (!ui?.grid) return;
@@ -970,6 +1000,8 @@ import {smartMatch, MAX_CONDITIONS, conditionKinds} from './organization.js';
     ui.current.hidden=!moving; ui.current.textContent=current?t('current',current):t('uncategorizedSentence');
     ui.name.hidden=!zero; ui.name.required=zero; ui.name.disabled=busy||!zero;
     ui.grid.hidden=zero; ui.grid.disabled=busy;
+    ui.addForm.hidden=zero||!moving; ui.addName.disabled=ui.addForm.hidden||busy;
+    ui.add.disabled=ui.addName.disabled||!ui.addName.value.trim();
     ui.commit.textContent=t(zero?'createAndAdd':moving?'movePost':'addToFolder');
     ui.commit.disabled=busy || (zero?!ui.name.value.trim():moving?(pickerSelection||null)===state.current:!pickerSelection);
     const recommendations=new Set(moving ? [] : state.suggestions||[]); ui.suggest.hidden=!recommendations.size;
@@ -977,7 +1009,7 @@ import {smartMatch, MAX_CONDITIONS, conditionKinds} from './organization.js';
     const options=moving&&current?[['',t('unassigned')],...ordered]:ordered;
     const focus=document.activeElement?.tagName==='INPUT' && document.activeElement.name==='collection' ? document.activeElement.value : undefined;
     ui.grid.replaceChildren(...options.map(([id,label])=>{const el=node('label','picker-option'), r=node('input'); r.type='radio'; r.name='collection'; r.value=id; r.checked=pickerSelection===id;
-      r.onchange=()=>{pickerSelection=id; drawPicker();}; el.append(r,node('bdi','',label)); if (recommendations.has(id)) el.append(node('span','recommended',t('suggested'))); return el;}));
+      r.onchange=()=>{pickerSelection=id; pickerProblem(''); drawPicker();}; el.append(r,node('bdi','',label)); if (recommendations.has(id)) el.append(node('span','recommended',t('suggested'))); return el;}));
     if (focus!==undefined) [...ui.grid.querySelectorAll('input')].find(r=>r.value===focus)?.focus({preventScroll:true});
   }
   async function probe() {
