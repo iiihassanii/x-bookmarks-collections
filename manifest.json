@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "X Bookmarks Collections",
+  "version": "3.3.0",
+  "description": "__MSG_extensionDescription__",
+  "permissions": [
+    "storage"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://x.com/*",
+        "https://twitter.com/*"
+      ],
+      "js": [
+        "i18n.js",
+        "collections.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "default_locale": "en",
+  "minimum_chrome_version": "140",
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  }
+}
